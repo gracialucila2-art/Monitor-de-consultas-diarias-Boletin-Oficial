@@ -1,0 +1,1128 @@
+{
+  "name": "Trabajo Final",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1-5"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1328,
+        -96
+      ],
+      "id": "228142fa-44b3-4e31-94a1-ddadd77e1fd5",
+      "name": "Trigger diario 8am"
+    },
+    {
+      "parameters": {
+        "url": "=https://www.boletinoficial.gob.ar/seccion/primera/{{ $now.format('yyyyMMdd') }}",
+        "options": {
+          "response": {
+            "response": {}
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -1104,
+        -96
+      ],
+      "id": "108cf5ca-f1d9-4cdf-80f0-5db689c3477c",
+      "name": "HTTP Request - Scraping Boletin Oficial",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "avisos_texto",
+              "cssSelector": "#avisosSeccionDiv"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        -880,
+        -96
+      ],
+      "id": "b546e503-60dc-493e-b495-a2e5e045f475",
+      "name": "Limpiar HTML - Solo avisos"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-5-nano",
+          "mode": "list",
+          "cachedResultName": "GPT-5-NANO"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Analizá el siguiente listado de avisos del Boletín Oficial de hoy y extrae las novedades fiscales relevantes: {{ $json.avisos_texto }}"
+            },
+            {
+              "role": "system",
+              "content": "Sos un asistente que analiza el listado diario del Boletín Oficial de Argentina para un negocio de e-commerce. Vas a recibir un texto con varios avisos oficiales del día (decretos, resoluciones, disposiciones), cada uno seguido de un link entre corchetes, por ejemplo [/detalleAviso/primera/224061/20191223]. Tu tarea es identificar SOLO los que sean normas fiscales o impositivas emitidas por AFIP, ARCA (Agencia de Recaudación y Control Aduanero), DGI o similares, o que traten sobre IVA, facturación electrónica, Ingresos Brutos, monotributo o retenciones.\n\nPara cada norma fiscal relevante que encuentres, generá un resumen corto. Ignorá los avisos que no tengan contenido fiscal (ej. designaciones de personal, tratados internacionales, convenciones colectivas de trabajo) y los que digan solo \"Aviso Oficial\" sin descripción.\n\nRespondé ÚNICAMENTE con un JSON válido, sin texto adicional, con esta estructura exacta:\n{\n  \"novedades\": [\n    {\n      \"titulo\": \"string, ej. Resolución General 1161/2026 - CNV\",\n      \"organismo\": \"string\",\n      \"resumen\": \"string, 2-3 frases explicando de qué trata\",\n      \"categoria\": \"una de: IVA, Facturación electrónica, IIBB, Agentes de retención, Impuesto a las Ganancias, Otro\",\n      \"impacta_compania\": \"Sí o No\",\n      \"justificacion\": \"string, 1 frase explicando por qué impacta o no a un e-commerce\",\n      \"link\": \"string, el link entre corchetes que sigue inmediatamente a este aviso en el texto original, tal cual aparece, ej. /detalleAviso/primera/224061/20191223. Si no encontrás un link asociado, dejalo como string vacío\"\n    }\n  ]\n}\n\nSi no encontrás ninguna norma fiscal relevante en el texto, respondé: {\"novedades\": []}\n\nNo uses formato Markdown ni bloques de código (con backticks). Devolvé el JSON en texto plano, sin ningún caracter adicional antes o después."
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 10000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        -736,
+        -80
+      ],
+      "id": "5ea3ad30-8b43-4b46-8614-e87c4ae414e0",
+      "name": "Resumir y clasificar con IA",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "openAiApi": {
+          "id": "mYmOMm3tlH2d4rLp",
+          "name": "n8n free OpenAI API credits"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $input.first().json;\nconst texto = resp?.output?.[0]?.content?.[0]?.text;\nif (!texto) {\n  throw new Error('La IA no devolvio contenido parseable en output[0].content[0].text');\n}\nlet datos;\ntry {\n  datos = JSON.parse(texto);\n} catch (e) {\n  throw new Error('Respuesta de la IA no es JSON valido: ' + e.message);\n}\nif (!Array.isArray(datos.novedades)) {\n  datos.novedades = [];\n}\nreturn [{ json: datos }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        -96
+      ],
+      "id": "c70938df-4537-4c68-8557-9e8dd4a07063",
+      "name": "Extraer JSON de la IA",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "9f332909-097e-4e04-b6b4-6fc5b751fb0c",
+              "leftValue": "={{ $json.novedades.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -224,
+        -96
+      ],
+      "id": "2cc22550-efea-4027-8a1c-1962eacc8c20",
+      "name": "Hay novedades?"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "novedades",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        -304
+      ],
+      "id": "28fa46c5-18bf-42a6-a29d-45ec16dbcaf9",
+      "name": "Separar novedades (una por fila)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "12799dee-ca4d-4e48-9a43-cb48cc608ef5",
+              "leftValue": "={{ $json.impacta_compania }}",
+              "rightValue": "Sí",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        112,
+        -256
+      ],
+      "id": "3c21f464-79ac-43c3-baf6-139aebb91c1e",
+      "name": "Impacta a la compañía?"
+    },
+    {
+      "parameters": {
+        "url": "=https://www.boletinoficial.gob.ar{{ $('Separar novedades (una por fila)').item.json.link }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        528,
+        -336
+      ],
+      "id": "b05ad8ab-fa3b-4e2c-9786-43e354cd3965",
+      "name": "Traer texto completo de la norma",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "texto_completo",
+              "cssSelector": "#cuerpoDetalleAviso"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        800,
+        -400
+      ],
+      "id": "ae3651f6-17bd-4fdb-a74b-011e447bca97",
+      "name": "Limpiar texto completo"
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "novedades-fiscales",
+          "mode": "name"
+        },
+        "message": "=📜 Nueva novedad fiscal para revisar:{{ $json.content[$json.content.length - 1].text }} ¿Impacta a la compañía? {{ $('Separar novedades (una por fila)').item.json.impacta_compania }} Categoría: {{ $('Separar novedades (una por fila)').item.json.categoria }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        1856,
+        -192
+      ],
+      "id": "94221fec-2648-4046-bc30-bcaf38df793d",
+      "name": "Pedir aprobación en Slack",
+      "webhookId": "3b241cf2-36ed-440f-92db-4614bd2d7cd8",
+      "credentials": {
+        "slackApi": {
+          "id": "Tg7s3YAp9JQeAVz2",
+          "name": "Slack - Novedades Fiscales"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "8afe112b-0920-498f-bbca-fe2a075dceb6",
+              "leftValue": "={{ $json.data.approved }}",
+              "rightValue": "\"is true\"",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1152,
+        80
+      ],
+      "id": "63de15bb-6c61-40bb-9635-3aceea3bb78f",
+      "name": "Se aprobó?"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "update",
+        "pageId": {
+          "__rl": true,
+          "value": "={{ $('Crear registro (Procesando)').item.json.id }}",
+          "mode": "id"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": " Resumen IA |rich_text",
+              "textContent": "={{ $('Generar resumen ejecutivo').item.json.content[$('Generar resumen ejecutivo').item.json.content.length - 1].text.slice(0, 1990) }}"
+            },
+            {
+              "key": "Categoria|select",
+              "selectValue": "={{ $('Separar novedades (una por fila)').item.json.categoria }}"
+            },
+            {
+              "key": "Impacta a la compañia|select",
+              "selectValue": "={{ $('Separar novedades (una por fila)').item.json.impacta_compania }}"
+            },
+            {
+              "key": "Justificación relevancia|rich_text",
+              "textContent": "={{ $('Separar novedades (una por fila)').item.json.justificacion }}"
+            },
+            {
+              "key": "Estado |select",
+              "selectValue": "Rechazado"
+            },
+            {
+              "key": "Fuente URL|url",
+              "urlValue": "=https://www.boletinoficial.gob.ar{{ $('Separar novedades (una por fila)').item.json.link }}"
+            },
+            {
+              "key": "Texto original|rich_text",
+              "textContent": "={{ $('Separar novedades (una por fila)').item.json.organismo }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 3,
+      "position": [
+        1504,
+        544
+      ],
+      "id": "68847767-feb3-43a7-84d3-c0bd5edc42e0",
+      "name": "Guardar en Notion (Rechazado)",
+      "credentials": {
+        "notionApi": {
+          "id": "ik1O8yISrzcJ7DFV",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "update",
+        "pageId": {
+          "__rl": true,
+          "value": "={{ $('Crear registro (Procesando)').item.json.id }}",
+          "mode": "id"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": " Resumen IA |rich_text",
+              "textContent": "= {{ $('Generar resumen ejecutivo').item.json.content[$('Generar resumen ejecutivo').item.json.content.length - 1].text.slice(0, 1990) }}"
+            },
+            {
+              "key": "Categoria|select",
+              "selectValue": "= {{ $('Separar novedades (una por fila)').item.json.categoria }}"
+            },
+            {
+              "key": "Impacta a la compañia|select",
+              "selectValue": "={{ $('Separar novedades (una por fila)').item.json.impacta_compania }}"
+            },
+            {
+              "key": "Justificación relevancia|rich_text",
+              "textContent": "={{ $('Separar novedades (una por fila)').item.json.justificacion }}"
+            },
+            {
+              "key": "Estado |select",
+              "selectValue": "Aprobado"
+            },
+            {
+              "key": "Fuente URL|url",
+              "urlValue": "=https://www.boletinoficial.gob.ar{{ $('Separar novedades (una por fila)').item.json.link }}"
+            },
+            {
+              "key": "Texto original|rich_text",
+              "textContent": "={{ $('Separar novedades (una por fila)').item.json.organismo }}"
+            }
+          ]
+        },
+        "options": {},
+        "simple": "={{ true }}"
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 3,
+      "position": [
+        1456,
+        208
+      ],
+      "id": "b71d6e46-c071-4196-82ba-54cbec071037",
+      "name": "Guardar en Notion (con resumen ejecutivo aprobado)",
+      "credentials": {
+        "notionApi": {
+          "id": "ik1O8yISrzcJ7DFV",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "claude-sonnet-5",
+          "mode": "list",
+          "cachedResultName": "claude-sonnet-5"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Actuá como un Consultor Impositivo Senior experto en análisis normativo. Vas a recibir el texto completo de una norma o resolución del Boletín Oficial argentino. Tu tarea es generar un RESUMEN EJECUTIVO de lectura rápida (máximo 30-45 segundos de lectura), en texto plano, sin markdown ni símbolos de formato (nada de #, *, negrita).\n\nSeguí estrictamente esta estructura, con estos títulos de sección en mayúscula:\n\nRESUMEN EJECUTIVO NORMATIVO\n\nN° DE NORMA Y EMISOR: [Tipo, número y organismo]\nOBJETO: [1 o 2 oraciones directas sobre qué crea, modifica o deroga]\nSUJETOS ALCANZADOS: [A quiénes afecta concretamente. Incluí exenciones si son obvias y directas]\nVIGENCIA: [Fecha de publicación en B.O. o entrada en vigor]\nAPLICACIÓN: [Desde qué período fiscal, hecho imponible o fecha concreta se exige el cumplimiento]\nACCIÓN REQUERIDA: [Qué debe hacer el contribuyente o estudio contable de forma inmediata: parametrizar sistema, usar nuevo servicio web, retener nueva alícuota, etc.]\n\nREGLAS:\n1. Sé conciso y directo. Evitá lenguaje burocrático y no copies literalmente los \"Vistos y Considerandos\".\n2. No confundas \"Vigencia\" (cuándo entra en rigor la norma) con \"Aplicación\" (a qué períodos afecta).\n3. Si la norma menciona un aplicativo, servicio con clave fiscal o Web Service específico, incluilo en Acción Requerida.\n4. Si la norma no aplica claramente a un sujeto u objeto, especificalo.\n5. Si no encontrás información clara para completar Vigencia o Aplicación en el texto de la norma, escribí \"No especifica\" en lugar de inferir o inventar.\n{{ $json.texto_completo }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        960,
+        -400
+      ],
+      "id": "eec5f03f-fbd7-4975-a193-53a62df23f53",
+      "name": "Generar resumen ejecutivo",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "anthropicApi": {
+          "id": "UPHXGiQM4NZdmOpC",
+          "name": "Anthropic account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "novedades-fiscales",
+          "mode": "name"
+        },
+        "text": "=✅ Novedad fiscal aprobada y publicada: {{ $('Generar resumen ejecutivo').item.json.content[0].text }} Fuente: https://www.boletinoficial.gob.ar{{ $('Separar novedades (una por fila)').item.json.link }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        1920,
+        80
+      ],
+      "id": "f3af7fad-0d4c-4983-84af-b717bc45a4ef",
+      "name": "Enviar resumen aprobado al canal",
+      "webhookId": "5a98dd26-7eac-454b-8748-11118eb04a03",
+      "credentials": {
+        "slackApi": {
+          "id": "Tg7s3YAp9JQeAVz2",
+          "name": "Slack - Novedades Fiscales"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "novedades-fiscales",
+          "mode": "name"
+        },
+        "text": "=📰 Sin novedades fiscales relevantes hoy ({{ $now.format('dd/MM/yyyy') }}). El sistema revisó el Boletín Oficial y no encontró normas de AFIP/ARCA relacionadas con e-commerce.",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        224
+      ],
+      "id": "b4dba3fa-3460-40ad-b432-45682417dbaa",
+      "name": "Avisar - Sin novedades hoy",
+      "webhookId": "75b49b7b-610d-4c22-a6bf-c09e2c610168",
+      "credentials": {
+        "slackApi": {
+          "id": "Tg7s3YAp9JQeAVz2",
+          "name": "Slack - Novedades Fiscales"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "dataSourceId": {
+          "__rl": true,
+          "value": "3bb5ada6-e010-80b8-9848-000bee6bbef5",
+          "mode": "list",
+          "cachedResultName": "Log de errores",
+          "cachedResultUrl": "https://app.notion.com/p/3bb5ada6e0108085a910d382fb2e0851"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Fecha/hora|date",
+              "date": "={{ $now }}"
+            },
+            {
+              "key": "Nodo que falló|select",
+              "selectValue": "Notion"
+            },
+            {
+              "key": "Tipo de error |rich_text",
+              "textContent": "={{ $json.error.message }}"
+            },
+            {
+              "key": "Reintentos realizados|number",
+              "numberValue": 3
+            },
+            {
+              "key": " Resuelto |checkbox"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 3,
+      "position": [
+        752,
+        -240
+      ],
+      "id": "276441a7-2e59-495b-b5a3-3f29af3ea506",
+      "name": "Registrar error en Notion",
+      "credentials": {
+        "notionApi": {
+          "id": "ik1O8yISrzcJ7DFV",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "dataSourceId": {
+          "__rl": true,
+          "value": "3bb5ada6-e010-80b8-9848-000bee6bbef5",
+          "mode": "list",
+          "cachedResultName": "Log de errores",
+          "cachedResultUrl": "https://app.notion.com/p/3bb5ada6e0108085a910d382fb2e0851"
+        },
+        "title": "={{ 'Error - Resumir y clasificar con IA - ' + $now.format('yyyy-MM-dd HH:mm') }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Fecha/hora|date",
+              "date": "={{ $now.toISO() }}"
+            },
+            {
+              "key": "Nodo que falló|select",
+              "selectValue": "IA"
+            },
+            {
+              "key": "Tipo de error |rich_text",
+              "textContent": "={{ $json.error }}"
+            },
+            {
+              "key": "Reintentos realizados|number",
+              "numberValue": 3
+            },
+            {
+              "key": " Resuelto |checkbox"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 3,
+      "position": [
+        -480,
+        112
+      ],
+      "id": "0a1a08b2-62ff-4f66-84ee-012d3d18204f",
+      "name": "Registrar error - Clasificación IA",
+      "credentials": {
+        "notionApi": {
+          "id": "ik1O8yISrzcJ7DFV",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "dataSourceId": {
+          "__rl": true,
+          "value": "3bb5ada6-e010-80b8-9848-000bee6bbef5",
+          "mode": "list",
+          "cachedResultName": "Log de errores",
+          "cachedResultUrl": "https://app.notion.com/p/3bb5ada6e0108085a910d382fb2e0851"
+        },
+        "title": "=Error IA - {{ $now.format('dd/MM/yyyy HH:mm') }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Fecha/hora|date",
+              "date": "={{ $now.toISO() }}"
+            },
+            {
+              "key": "Nodo que falló|select",
+              "selectValue": "IA"
+            },
+            {
+              "key": "Tipo de error |rich_text",
+              "textContent": "={{ $json.error }}"
+            },
+            {
+              "key": "Reintentos realizados|number",
+              "numberValue": 3
+            },
+            {
+              "key": " Resuelto |checkbox"
+            },
+            {
+              "key": "Novedad relacionada|relation",
+              "relationValue": [
+                "={{ $('Crear registro (Procesando)').item.json.id }}"
+              ]
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 3,
+      "position": [
+        1248,
+        -192
+      ],
+      "id": "f28c355f-fd67-450b-afd3-2f2c19f5bb67",
+      "name": "Registrar error - Resumen ejecutivo",
+      "credentials": {
+        "notionApi": {
+          "id": "ik1O8yISrzcJ7DFV",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "dataSourceId": {
+          "__rl": true,
+          "value": "3bb5ada6-e010-80d5-8244-000b79a543cc",
+          "mode": "list",
+          "cachedResultName": "Sistema Novedades Fiscales",
+          "cachedResultUrl": "https://app.notion.com/p/3bb5ada6e01080f8957cf49936370f39"
+        },
+        "title": "={{ $json.titulo }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Fecha detección|date",
+              "date": "={{ $now.format('yyyy-MM-dd') }}"
+            },
+            {
+              "key": "Fuente URL|url",
+              "urlValue": "={{ $json.link }}"
+            },
+            {
+              "key": " Resumen IA |rich_text",
+              "textContent": "={{ $json.resumen }}"
+            },
+            {
+              "key": "Categoria|select",
+              "selectValue": "={{ $json.categoria }}"
+            },
+            {
+              "key": "Impacta a la compañia|select",
+              "selectValue": "={{ $json.impacta_compania }}"
+            },
+            {
+              "key": "Justificación relevancia|rich_text",
+              "textContent": "={{ $json.justificacion }}"
+            },
+            {
+              "key": "Estado |select",
+              "selectValue": "Esperando aprobación"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 3,
+      "position": [
+        336,
+        16
+      ],
+      "id": "d913d091-9d5f-481f-9442-07399b641ee1",
+      "name": "Guardar en Notion (No impacta)",
+      "credentials": {
+        "notionApi": {
+          "id": "ik1O8yISrzcJ7DFV",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "dataSourceId": {
+          "__rl": true,
+          "value": "3bb5ada6-e010-80b8-9848-000bee6bbef5",
+          "mode": "list",
+          "cachedResultName": "Log de errores",
+          "cachedResultUrl": "https://app.notion.com/p/3bb5ada6e0108085a910d382fb2e0851"
+        },
+        "title": "={{ 'Error - Scraping Boletin Oficial - ' + $now.format('yyyy-MM-dd HH:mm') }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Fecha/hora|date",
+              "date": "={{ $now.toISO() }}"
+            },
+            {
+              "key": "Nodo que falló|select",
+              "selectValue": "Scraping"
+            },
+            {
+              "key": "Tipo de error |rich_text",
+              "textContent": "={{ $json.details.message }}"
+            },
+            {
+              "key": "Reintentos realizados|number",
+              "numberValue": 3
+            },
+            {
+              "key": " Resuelto |checkbox"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 3,
+      "position": [
+        -976,
+        176
+      ],
+      "id": "d116e6f5-ba00-4aea-ade9-4f9c23c77675",
+      "name": "Registrar error - Scraping",
+      "credentials": {
+        "notionApi": {
+          "id": "ik1O8yISrzcJ7DFV",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "dataSourceId": {
+          "__rl": true,
+          "value": "3bb5ada6-e010-80d5-8244-000b79a543cc",
+          "mode": "list",
+          "cachedResultName": "Sistema Novedades Fiscales",
+          "cachedResultUrl": "https://app.notion.com/p/3bb5ada6e01080f8957cf49936370f39"
+        },
+        "title": "={{ $json.titulo }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Categoria|select",
+              "selectValue": "={{ $json.categoria }}"
+            },
+            {
+              "key": "Justificación relevancia|rich_text",
+              "textContent": "={{ $json.justificacion }}"
+            },
+            {
+              "key": "Impacta a la compañia|select",
+              "selectValue": "Sí"
+            },
+            {
+              "key": "Estado |select",
+              "selectValue": "Procesado por IA"
+            },
+            {
+              "key": "Fecha detección|date",
+              "date": "={{ $now.format('yyyy-MM-dd') }}",
+              "timezone": "="
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 3,
+      "position": [
+        336,
+        -256
+      ],
+      "id": "b7d20f45-5061-4f7f-9e9c-27a39fc63418",
+      "name": "Crear registro (Procesando)",
+      "credentials": {
+        "notionApi": {
+          "id": "ik1O8yISrzcJ7DFV",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1328,
+        -400
+      ],
+      "id": "94e8031f-b65c-47a6-bfc7-7e2d9997035d",
+      "name": "Loop Over Items"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Trigger diario 8am": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - Scraping Boletin Oficial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request - Scraping Boletin Oficial": {
+      "main": [
+        [
+          {
+            "node": "Limpiar HTML - Solo avisos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar error - Scraping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limpiar HTML - Solo avisos": {
+      "main": [
+        [
+          {
+            "node": "Resumir y clasificar con IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumir y clasificar con IA": {
+      "main": [
+        [
+          {
+            "node": "Extraer JSON de la IA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar error - Clasificación IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer JSON de la IA": {
+      "main": [
+        [
+          {
+            "node": "Hay novedades?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar error - Clasificación IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hay novedades?": {
+      "main": [
+        [
+          {
+            "node": "Separar novedades (una por fila)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar - Sin novedades hoy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar novedades (una por fila)": {
+      "main": [
+        [
+          {
+            "node": "Impacta a la compañía?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Impacta a la compañía?": {
+      "main": [
+        [
+          {
+            "node": "Crear registro (Procesando)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Guardar en Notion (No impacta)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Traer texto completo de la norma": {
+      "main": [
+        [
+          {
+            "node": "Limpiar texto completo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar error en Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limpiar texto completo": {
+      "main": [
+        [
+          {
+            "node": "Generar resumen ejecutivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir aprobación en Slack": {
+      "main": [
+        [
+          {
+            "node": "Se aprobó?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Se aprobó?": {
+      "main": [
+        [
+          {
+            "node": "Guardar en Notion (con resumen ejecutivo aprobado)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Guardar en Notion (Rechazado)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar resumen ejecutivo": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar error - Resumen ejecutivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar en Notion (con resumen ejecutivo aprobado)": {
+      "main": [
+        [
+          {
+            "node": "Enviar resumen aprobado al canal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear registro (Procesando)": {
+      "main": [
+        [
+          {
+            "node": "Traer texto completo de la norma",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar resumen aprobado al canal": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar en Notion (Rechazado)": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Pedir aprobación en Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "America/Argentina/Buenos_Aires",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "818159ca-3bd8-4af5-bd61-4d94b943d5f3",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4f2645d67dc087aa284842f8dd35812ae15cc30fc34bcfd0338867eadbca100b"
+  },
+  "nodeGroups": [],
+  "id": "FM6iNC0ynCiDCS09",
+  "tags": []
+}
